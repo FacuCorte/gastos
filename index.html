@@ -456,7 +456,9 @@
     var q = {}; location.hash.slice(1).split('&').forEach(function (par) { var kv = par.split('='); q[kv[0]] = decodeURIComponent(kv[1] || ''); });
     history.replaceState(null, '', location.pathname + location.search);
     if (!q.access_token || !q.refresh_token) return false;
-    guardarSesion({ access_token: q.access_token, refresh_token: q.refresh_token, expires_at: Number(q.expires_at) || 0, expires_in: Number(q.expires_in) || 3600 });
+    var mail = '';
+    try { mail = JSON.parse(atob(q.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).email || ''; } catch (e) {}
+    guardarSesion({ access_token: q.access_token, refresh_token: q.refresh_token, expires_at: Number(q.expires_at) || 0, expires_in: Number(q.expires_in) || 3600 }, mail);
     return true;
   }
 
