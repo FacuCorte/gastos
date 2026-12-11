@@ -128,14 +128,18 @@
 </head>
 <body>
 <section id="setup" hidden style="max-width:480px;margin:0 auto;padding:24px 16px">
-  <h1>Conectar con tu planilla</h1>
-  <p>Se hace una sola vez. El link sale del editor de Apps Script: Implementar &gt; Administrar implementaciones &gt; URL. La clave, de la planilla: Control Financiero &gt; Ver clave de la app del celu.</p>
-  <label for="cfgUrl">Link de la API</label>
-  <input id="cfgUrl" autocomplete="off" inputmode="url" placeholder="https://script.google.com/macros/s/.../exec">
-  <label for="cfgClave">Clave</label>
-  <input id="cfgClave" autocomplete="off" autocapitalize="off" spellcheck="false">
-  <button class="primary" id="cfgGuardar" type="button">Conectar</button>
-  <div id="cfgMsg" class="estado" role="status" aria-live="polite" style="margin-top:10px;text-align:center"></div>
+  <h1>Entrar</h1>
+  <p id="lgAyuda">Escribí tu mail y te mando un código para entrar. La primera vez se crea tu cuenta.</p>
+  <label for="lgMail">Mail</label>
+  <input id="lgMail" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="tu@mail.com">
+  <button class="primary" id="lgPedir" type="button">Mandame el código</button>
+  <div id="lgPaso2" hidden>
+    <label for="lgCodigo">Código que te llegó al mail</label>
+    <input id="lgCodigo" autocomplete="one-time-code" inputmode="numeric" maxlength="10" placeholder="123456">
+    <button class="primary" id="lgEntrar" type="button">Entrar</button>
+    <p style="text-align:center"><button class="link" id="lgOtro" type="button">Usar otro mail</button></p>
+  </div>
+  <div id="lgMsg" class="estado" role="status" aria-live="polite" style="margin-top:10px;text-align:center"></div>
 </section>
 
 <main hidden>
@@ -196,7 +200,7 @@
     </div>
   </section>
 
-  <p style="text-align:center;margin-top:24px"><button class="link" id="reconectar" type="button">Cambiar link o clave</button></p>
+  <p style="text-align:center;margin-top:24px"><span id="quien" class="m"></span><br><button class="link" id="reconectar" type="button">Cerrar sesión</button></p>
 </main>
 
 <button class="fab" id="fab" aria-label="Nuevo movimiento" hidden>+</button>
@@ -329,41 +333,131 @@
   // localStorage puede fallar (modo privado, datos borrados): la app sigue andando sin él
   function leerLS(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function guardarLS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-  var CONF = leerLS('cf_conf');
+  // Supabase: base de datos con login. La clave publicable es pública a propósito: cada usuario
+  // solo ve y toca sus propios datos (lo controla la base, no la app).
+  var SB = { url: 'https://cuphalpstnulfzoajrin.supabase.co', key: 'sb_publishable_-ALsUpypkPrPSmJJ69p5fg_kmn4GuR9' };
+  var SES = leerLS('cf_sesion');  // { access_token, refresh_token, expires_at, email }
   var COLA = leerLS('cf_cola') || [];  // movimientos cargados sin señal, esperando para enviarse
 
-  // Llama a una función del Apps Script. text/plain evita el preflight CORS que Apps Script no responde.
-  // Los errores de red llevan e.red = true (sin señal, o Google no respondió): solo esos van a la cola.
-  function api(accion, args) {
-    return fetch(CONF.url, { method: 'POST', body: JSON.stringify({ clave: CONF.clave, accion: accion, args: args || [] }) })
+  // Cada acción de la app y la función de la base que la hace (con sus parámetros)
+  var RPC = {
+    getEstado: function () { return ['get_estado', {}]; },
+    getMovimientos: function (a) { return ['get_movimientos', { p_mes: a[0] || null }]; },
+    agregarMovimiento: function (a) { return ['agregar_movimiento', { p: a[0] }]; },
+    editarMovimiento: function (a) { return ['editar_movimiento', { p_id: a[0], p: a[1] }]; },
+    eliminarMovimiento: function (a) { return ['eliminar_movimiento', { p_id: a[0] }]; },
+    transferir: function (a) { return ['transferir', { p: a[0] }]; },
+    actualizarPrecios: function (a) { return ['actualizar_precios', { p_lista: a[0] }]; },
+    guardarGastoFijo: function (a) { return ['guardar_gasto_fijo', { p: a[0] }]; },
+    eliminarGastoFijo: function (a) { return ['eliminar_gasto_fijo', { p_id: a[0] }]; }
+  };
+
+  // Los errores de red llevan e.red = true (sin señal): solo esos van a la cola.
+  function pedir(ruta, cuerpo, conSesion) {
+    var h = { 'Content-Type': 'application/json', apikey: SB.key };
+    if (conSesion && SES) h.Authorization = 'Bearer ' + SES.access_token;
+    return fetch(SB.url + ruta, { method: 'POST', headers: h, body: JSON.stringify(cuerpo || {}) })
       .then(function (r) {
-        if (!r.ok) throw new Error('El servidor respondió ' + r.status + '.');
-        return r.json().catch(function () { throw new Error('Respuesta inesperada. Revisá que la implementación tenga acceso "Cualquier usuario".'); });
+        return r.text().then(function (t) {
+          var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
+          if (!r.ok) {
+            var e = new Error((j && (j.message || j.msg || j.error_description || j.error)) || ('El servidor respondió ' + r.status + '.'));
+            e.status = r.status; e.codigo = j && (j.code || j.error_code);
+            throw e;
+          }
+          return j;
+        });
       }, function () {
-        // fetch también falla así si Google responde una página de error o de login (sin permiso CORS)
-        var e = new Error(navigator.onLine === false ? 'Sin conexión.'
-          : 'No pude conectar con la API. Revisá el link (Administrar implementaciones) y que el acceso sea "Cualquier usuario".');
+        var e = new Error(navigator.onLine === false ? 'Sin conexión.' : 'No pude conectar con el servidor.');
         e.red = true;
         throw e;
-      })
-      .then(function (j) { if (!j.ok) throw new Error(j.error || 'Error del servidor.'); return j.data; });
+      });
+  }
+  function guardarSesion(j, email) {
+    SES = { access_token: j.access_token, refresh_token: j.refresh_token,
+      expires_at: j.expires_at || (Math.floor(Date.now() / 1000) + (j.expires_in || 3600)),
+      email: (j.user && j.user.email) || email || (SES && SES.email) || '' };
+    guardarLS('cf_sesion', SES);
+  }
+  // El pase dura una hora: antes de que venza se pide otro con el refresh token
+  var renovando = null;
+  function sesionAlDia() {
+    if (!SES) return Promise.reject(sinSesion());
+    if (SES.expires_at - 60 > Date.now() / 1000) return Promise.resolve();
+    if (!renovando) {
+      renovando = pedir('/auth/v1/token?grant_type=refresh_token', { refresh_token: SES.refresh_token })
+        .then(function (j) { guardarSesion(j); renovando = null; },
+          function (e) { renovando = null; if (!e.red) { cerrarSesion(); throw sinSesion(); } throw e; });
+    }
+    return renovando;
+  }
+  function sinSesion() { var e = new Error('Tenés que volver a entrar.'); e.sesion = true; return e; }
+  function api(accion, args) {
+    var r = RPC[accion](args || []);
+    return sesionAlDia().then(function () { return pedir('/rest/v1/rpc/' + r[0], r[1], true); })
+      .catch(function (e) {
+        if (e.status === 401) { cerrarSesion(); throw sinSesion(); }
+        throw e;
+      });
   }
   function estado(txt, error) { var s = $('estado'); s.textContent = txt || ''; s.className = 'estado' + (error ? ' err' : ''); }
 
   function mostrarSetup() {
     $('setup').hidden = false; document.querySelector('main').hidden = true; $('fab').hidden = true;
-    if (CONF) { $('cfgUrl').value = CONF.url; $('cfgClave').value = CONF.clave; }
+    var guardado = leerLS('cf_mail');
+    if (guardado && !$('lgMail').value) $('lgMail').value = guardado;
   }
-  function conectar() {
-    var url = $('cfgUrl').value.trim(), clave = $('cfgClave').value.trim(), m = $('cfgMsg');
-    if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) { m.textContent = 'El link tiene que terminar en /exec.'; m.className = 'estado err'; return; }
-    if (!clave) { m.textContent = 'Falta la clave.'; m.className = 'estado err'; return; }
-    CONF = { url: url, clave: clave };
-    m.textContent = 'Conectando…'; m.className = 'estado'; $('cfgGuardar').disabled = true;
-    api('getEstado').then(function (est) {
-      guardarLS('cf_conf', CONF); $('cfgGuardar').disabled = false; m.textContent = '';
-      $('setup').hidden = true; init(est); enviarCola();
-    }, function (e) { $('cfgGuardar').disabled = false; m.textContent = e.message; m.className = 'estado err'; });
+  function msgLogin(txt, error) { var m = $('lgMsg'); m.textContent = txt || ''; m.className = 'estado' + (error ? ' err' : ''); }
+  function pedirCodigo() {
+    var mail = $('lgMail').value.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { msgLogin('Revisá el mail.', true); return; }
+    $('lgPedir').disabled = true; msgLogin('Mandando…');
+    var vuelta = encodeURIComponent(location.origin + location.pathname);
+    pedir('/auth/v1/otp?redirect_to=' + vuelta, { email: mail, create_user: true }).then(function () {
+      guardarLS('cf_mail', mail); $('lgPedir').disabled = false;
+      $('lgPaso2').hidden = false; $('lgPedir').hidden = true; $('lgMail').disabled = true;
+      msgLogin('Te mandé un código a ' + mail + '. Si no está en la bandeja, mirá en spam.');
+      $('lgCodigo').focus();
+    }, function (e) {
+      $('lgPedir').disabled = false;
+      msgLogin(e.status === 429 ? 'Pediste muchos códigos seguidos. Esperá unos minutos y probá de nuevo.' : e.message, true);
+    });
+  }
+  function entrarConCodigo() {
+    var mail = $('lgMail').value.trim().toLowerCase(), codigo = $('lgCodigo').value.replace(/\D/g, '');
+    if (codigo.length < 6) { msgLogin('El código tiene que tener al menos 6 números.', true); return; }
+    $('lgEntrar').disabled = true; msgLogin('Entrando…');
+    pedir('/auth/v1/verify', { type: 'email', email: mail, token: codigo }).then(function (j) {
+      $('lgEntrar').disabled = false; guardarSesion(j, mail); entrar();
+    }, function (e) {
+      $('lgEntrar').disabled = false;
+      msgLogin(e.red ? e.message : 'El código no es válido o ya venció. Pedí uno nuevo.', true);
+    });
+  }
+  function pantallaMail() {
+    $('lgPaso2').hidden = true; $('lgPedir').hidden = false; $('lgMail').disabled = false; $('lgCodigo').value = ''; msgLogin('');
+  }
+  function otroMail() { pantallaMail(); $('lgMail').focus(); }
+  function entrar() {
+    $('setup').hidden = true; pantallaMail();
+    $('quien').textContent = SES && SES.email ? 'Entraste como ' + SES.email : '';
+    cargar();
+  }
+  function cerrarSesion() {
+    var s = SES; SES = null; E = null;
+    try { localStorage.removeItem('cf_sesion'); localStorage.removeItem('cf_estado'); } catch (e) {}
+    if (s) fetch(SB.url + '/auth/v1/logout', { method: 'POST', headers: { apikey: SB.key, Authorization: 'Bearer ' + s.access_token } })
+      .catch(function () {});
+    mostrarSetup();
+  }
+  // Si se entró con el link del mail, la sesión viene en la dirección (#access_token=...)
+  function sesionDelLink() {
+    if (!/access_token=/.test(location.hash)) return false;
+    var q = {}; location.hash.slice(1).split('&').forEach(function (par) { var kv = par.split('='); q[kv[0]] = decodeURIComponent(kv[1] || ''); });
+    history.replaceState(null, '', location.pathname + location.search);
+    if (!q.access_token || !q.refresh_token) return false;
+    guardarSesion({ access_token: q.access_token, refresh_token: q.refresh_token, expires_at: Number(q.expires_at) || 0, expires_in: Number(q.expires_in) || 3600 });
+    return true;
   }
 
   function cargar() {
@@ -371,7 +465,7 @@
     if (cache && !E) init(cache);  // se muestra al instante lo último que se vio
     estado('Actualizando…');
     api('getEstado').then(function (est) { init(est); estado(''); enviarCola(); },
-      function (e) { estado((E ? 'Sin actualizar: ' : '') + e.message, true); });
+      function (e) { if (e.sesion) return; estado((E ? 'Sin actualizar: ' : '') + e.message, true); });
   }
   function init(est) {
     E = est; guardarLS('cf_estado', est);
@@ -383,7 +477,7 @@
 
   // Envía de a uno los movimientos que quedaron en la cola. Se corta si sigue sin señal.
   function enviarCola() {
-    if (enviandoCola || !COLA.length || !CONF) return;
+    if (enviandoCola || !COLA.length || !SES) return;
     enviandoCola = true;
     var item = COLA[0];
     api(item._accion || 'agregarMovimiento', [item]).then(function (est) {
@@ -393,7 +487,7 @@
       enviarCola();
     }, function (e) {
       enviandoCola = false;
-      if (e.red) { render(); return; }  // sigue sin señal: queda en la cola
+      if (e.red || e.sesion) { render(); return; }  // sin señal o sin sesión: queda en la cola
       COLA.shift(); guardarLS('cf_cola', COLA); render();  // el servidor lo rechazó: no tiene sentido reintentar
       toast('No se pudo guardar “' + item.concepto + '”: ' + e.message);
       enviarCola();
@@ -656,7 +750,7 @@
       var viejo = !a.fecha || new Date(a.fecha + 'T12:00:00').getTime() < limite;
       t.appendChild(el('span', 'm' + (viejo ? ' viejo' : ''), a.fecha ? 'Actualizado ' + fechaCorta(a.fecha) : 'Sin fecha de actualización'));
       var inp = el('input'); inp.inputMode = 'decimal'; inp.autocomplete = 'off';
-      inp.value = String(a.precio).replace('.', ','); inp.dataset.fila = a.fila; inp.dataset.orig = a.precio;
+      inp.value = String(a.precio).replace('.', ','); inp.dataset.id = a.id; inp.dataset.orig = a.precio;
       inp.setAttribute('aria-label', 'Precio de ' + a.ticker);
       fila.appendChild(t); fila.appendChild(inp); cont.appendChild(fila);
     });
@@ -667,7 +761,7 @@
     [].forEach.call($('pLista').querySelectorAll('input'), function (inp) {
       var v = parseMonto(inp.value);
       if (!(v > 0)) { malo = malo || inp; return; }
-      if (Math.abs(v - Number(inp.dataset.orig)) > 1e-9) cambios.push({ fila: Number(inp.dataset.fila), precio: v });
+      if (Math.abs(v - Number(inp.dataset.orig)) > 1e-9) cambios.push({ id: Number(inp.dataset.id), precio: v });
     });
     var m = $('pMsg');
     if (malo) { m.textContent = 'Hay un precio que no es válido.'; m.className = 'estado err'; malo.focus(); return; }
@@ -749,7 +843,7 @@
     if (!(p.monto > 0)) { m.textContent = 'Ingresá un monto válido.'; m.className = 'estado err'; return; }
     if (!p.concepto) { m.textContent = 'Falta el concepto.'; m.className = 'estado err'; return; }
     if (!(p.dia >= 1 && p.dia <= 31 && p.dia === Math.floor(p.dia))) { m.textContent = 'El día tiene que ser entre 1 y 31.'; m.className = 'estado err'; return; }
-    if (fijoEdit) { p.fila = fijoEdit.fila; p.conceptoOriginal = fijoEdit.concepto; }
+    if (fijoEdit) p.id = fijoEdit.id;
     btn.disabled = true; m.textContent = 'Guardando…'; m.className = 'estado';
     var eraNuevo = !fijoEdit;
     api('guardarGastoFijo', [p]).then(function (est) {
@@ -763,7 +857,7 @@
   }
   function eliminarFijo(f) {
     if (!confirm('¿Eliminar el gasto fijo “' + f.concepto + '”? Lo que ya se registró en meses anteriores queda.')) return;
-    api('eliminarGastoFijo', [f.fila, f.concepto]).then(function (est) { init(est); toast('Gasto fijo eliminado'); },
+    api('eliminarGastoFijo', [f.id]).then(function (est) { init(est); toast('Gasto fijo eliminado'); },
       function (e) { toast(e.red ? 'Sin señal: para eliminar necesitás conexión.' : e.message); });
   }
 
@@ -870,12 +964,20 @@
   $('catNueva').addEventListener('input', function () { if (this.value) cat = ''; render(); });
   $('monto').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('concepto').focus(); });
   $('concepto').addEventListener('keydown', function (e) { if (e.key === 'Enter') guardar(); });
-  $('cfgGuardar').onclick = conectar;
-  $('reconectar').onclick = mostrarSetup;
-  window.addEventListener('online', function () { if (CONF) { enviarCola(); cargar(); } });
+  $('lgPedir').onclick = pedirCodigo;
+  $('lgEntrar').onclick = entrarConCodigo;
+  $('lgOtro').onclick = otroMail;
+  $('lgMail').addEventListener('keydown', function (e) { if (e.key === 'Enter') pedirCodigo(); });
+  $('lgCodigo').addEventListener('keydown', function (e) { if (e.key === 'Enter') entrarConCodigo(); });
+  $('reconectar').onclick = function () {
+    if (COLA.length && !confirm('Hay ' + COLA.length + ' movimientos sin enviar. Si cerrás la sesión se pierden. ¿Cerrar igual?')) return;
+    if (COLA.length) { COLA = []; guardarLS('cf_cola', COLA); }
+    cerrarSesion();
+  };
+  window.addEventListener('online', function () { if (SES) { enviarCola(); cargar(); } });
   // Al volver a la app desde segundo plano, trae los datos nuevos (ej. el interés de las 10:42)
   function nadaAbierto() { return $('sheet').hidden && $('hist').hidden && $('precios').hidden && $('fijoForm').hidden; }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && CONF && nadaAbierto()) cargar(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && SES && nadaAbierto()) cargar(); });
   if ('serviceWorker' in navigator) {
     // Cuando se instala una versión nueva de la app, recarga una vez para mostrarla (si no hay un formulario abierto)
     var habiaSW = !!navigator.serviceWorker.controller;
@@ -885,7 +987,8 @@
     navigator.serviceWorker.register('sw.js').then(function (reg) { reg.update(); }).catch(function () {});
   }
   var recargando = false;
-  if (CONF && CONF.url && CONF.clave) cargar(); else mostrarSetup();
+  try { localStorage.removeItem('cf_conf'); } catch (e) {}  // link y clave del Apps Script, ya no se usan
+  if (sesionDelLink() || SES) entrar(); else mostrarSetup();
 </script>
 </body>
 </html>
