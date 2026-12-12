@@ -293,17 +293,25 @@
 
 <section class="sheet" id="compartir" hidden aria-label="Pasar la app">
   <div class="head"><h3>Pasar la app</h3><button class="close" data-cerrar type="button" aria-label="Cerrar">×</button></div>
-  <p class="m" style="text-align:center;margin:0 0 4px">Que escanee este código con la cámara del celu, o mandale el link.</p>
-  <img class="qr" src="qr.svg" alt="Código QR con el link de la app">
-  <p class="compartirLink" id="cLink"></p>
-  <div class="botones">
-    <button class="chip" id="cMandar" type="button">Mandar el link</button>
-    <button class="chip" id="cCopiar" type="button">Copiar link</button>
+  <div id="cApk" hidden>
+    <p class="m" style="text-align:center;margin:0 0 4px">Le mandás la app como archivo (por WhatsApp, mail…). Lo toca y se instala.</p>
+    <button class="primary" id="cMandarApp" type="button">Mandar la app</button>
+    <p class="m" style="text-align:center;margin:10px 0 0">Funciona en Android. La primera vez el celu pide permiso para instalar apps que no vienen de Play Store.</p>
   </div>
-  <div class="lbl" style="margin-top:18px">Cuando lo abra</div>
+  <div id="cWeb">
+    <p class="m" style="text-align:center;margin:0 0 4px">Que escanee este código con la cámara del celu, o mandale el link.</p>
+    <img class="qr" src="qr.svg" alt="Código QR con el link de la app">
+    <p class="compartirLink" id="cLink"></p>
+    <div class="botones">
+      <button class="chip" id="cMandar" type="button">Mandar el link</button>
+      <button class="chip" id="cCopiar" type="button">Copiar link</button>
+      <a class="chip" id="cBajar" href="https://github.com/FacuCorte/gastos/releases/download/android/Gastos.apk" style="text-decoration:none">Bajar la app para Android</a>
+    </div>
+  </div>
+  <div class="lbl" style="margin-top:18px">Cuando la abra</div>
   <ol class="pasos">
     <li>Pone su mail y escribe el código que le llega. Así se crea su cuenta, separada de la tuya.</li>
-    <li>Para tenerla como app: en Android, menú ⋮ y <b>Instalar app</b> (o <b>Agregar a la pantalla principal</b>). En iPhone, desde Safari, botón Compartir y <b>Agregar a inicio</b>.</li>
+    <li id="cPasoIos">En iPhone se usa con el link: desde Safari, botón Compartir y <b>Agregar a inicio</b>.</li>
     <li>En <b>Tus bancos</b> arma sus bancos con la tasa y la plata de cada uno.</li>
   </ol>
 </section>
@@ -901,7 +909,19 @@
   var LINK_APP = location.origin + location.pathname.replace(/index\.html$/, '');
   var pedidoInstalar = null;
   function esApp() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
-  function abrirCompartir() { $('cLink').textContent = LINK_APP; abrirPanel('compartir'); }
+  var enApk = !!window.AppAndroid;  // abierta desde la app de Android
+  function abrirCompartir() {
+    $('cLink').textContent = LINK_APP;
+    $('cApk').hidden = !enApk; $('cWeb').hidden = enApk;
+    abrirPanel('compartir');
+  }
+  function mandarApp() { try { window.AppAndroid.compartirApp(); } catch (e) { toast('No pude mandar la app.'); } }
+  // Botón Atrás de Android: primero cierra lo que esté abierto
+  window.atrasAndroid = function () {
+    if (!$('sheet').hidden) { cerrar(); return true; }
+    if (!nadaAbierto()) { cerrarPaneles(); return true; }
+    return false;
+  };
   function copiarLink() {
     var ok = function () { toast('Link copiado'); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(LINK_APP).then(ok, function () { prompt('Copiá el link:', LINK_APP); });
@@ -912,7 +932,7 @@
     if (navigator.share) navigator.share({ title: 'Gastos', text: texto, url: LINK_APP }).catch(function () {});
     else copiarLink();
   }
-  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); pedidoInstalar = e; $('instalar').hidden = false; });
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); pedidoInstalar = e; $('instalar').hidden = enApk; });
   window.addEventListener('appinstalled', function () { pedidoInstalar = null; $('instalar').hidden = true; toast('Listo, ya está en tu pantalla de inicio'); });
   function instalar() {
     if (pedidoInstalar) {
@@ -921,7 +941,7 @@
     } else abrirCompartir();
   }
   // En iPhone no hay aviso de instalación: si se usa desde el navegador, el botón muestra los pasos
-  if (!esApp() && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('instalar').hidden = false;
+  if (!esApp() && !enApk && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('instalar').hidden = false;
 
   /* ---------- Gastos fijos ---------- */
   var fijoEdit = null, fCat = '', fCuenta = BANCO;
@@ -1111,6 +1131,7 @@
   $('abrirCompartir').onclick = abrirCompartir;
   $('cCopiar').onclick = copiarLink;
   $('cMandar').onclick = mandarLink;
+  $('cMandarApp').onclick = mandarApp;
   $('instalar').onclick = instalar;
   $('monto').addEventListener('input', actualizarCotiz);
   $('usd').addEventListener('input', actualizarCotiz);
