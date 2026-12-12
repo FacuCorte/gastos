@@ -124,6 +124,11 @@
   .precio { display: grid; grid-template-columns: 1fr 130px; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .viejo { color: var(--red); }
   .precio input { text-align: right; font-variant-numeric: tabular-nums; }
+  .qr { display: block; width: 220px; max-width: 70vw; margin: 6px auto 10px; border-radius: 14px; background: #fff; padding: 8px; }
+  .compartirLink { text-align: center; font-size: 14px; word-break: break-all; color: var(--mute); margin: 0 0 6px; }
+  .pasos { margin: 6px 0 0; padding-left: 20px; font-size: 14px; color: var(--ink); }
+  .pasos li { margin: 4px 0; }
+  .botones { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -154,6 +159,12 @@
       <div class="mini"><span class="k">Ingresos</span><b class="pos" id="ingMes">…</b><small id="ingNota"></small></div>
       <div class="mini"><span class="k">Gastos (neto)</span><b class="neg" id="gasMes">…</b><small id="gasNota"></small></div>
     </div>
+  </section>
+
+  <section id="bloqueBancos" hidden>
+    <h2>Tus bancos</h2>
+    <ul class="card" id="bancosLista"></ul>
+    <p style="text-align:center;margin:10px 0 0"><button class="chip" id="bancoNuevo" type="button">+ Agregar banco</button></p>
   </section>
 
   <section id="bloqueEfe" hidden>
@@ -191,7 +202,7 @@
       <div class="patTotal"><span class="m">Total</span><b id="patTotal"></b></div>
       <div class="warn" id="patWarn" hidden></div>
       <div class="pat">
-        <div><span>Cuenta</span><b id="patBanco"></b></div>
+        <div><span id="patBancoLbl">Cuenta</span><b id="patBanco"></b></div>
         <div><span>Dólares</span><b id="patDol"></b><small id="patUsd"></small></div>
         <div><span>Cartera</span><b id="patCart"></b></div>
         <div id="patEfeBox" hidden><span>Efectivo</span><b id="patEfe"></b></div>
@@ -200,7 +211,11 @@
     </div>
   </section>
 
-  <p style="text-align:center;margin-top:24px"><span id="quien" class="m"></span><br><button class="link" id="reconectar" type="button">Cerrar sesión</button></p>
+  <div class="botones" style="margin-top:28px">
+    <button class="chip" id="abrirCompartir" type="button">📲 Pasarle la app a alguien</button>
+    <button class="chip" id="instalar" type="button" hidden>⬇ Instalar en este celu</button>
+  </div>
+  <p style="text-align:center;margin-top:18px"><span id="quien" class="m"></span><br><button class="link" id="reconectar" type="button">Cerrar sesión</button></p>
 </main>
 
 <button class="fab" id="fab" aria-label="Nuevo movimiento" hidden>+</button>
@@ -261,6 +276,36 @@
   <p class="m" style="margin:12px 0 0">El día del vencimiento se registra solo como gasto. Si el día ya pasó este mes, empieza el mes que viene.</p>
   <button class="primary" id="fGuardar" type="button">Guardar</button>
   <div id="fMsg" class="estado" role="status" aria-live="polite" style="margin-top:10px;text-align:center"></div>
+</section>
+
+<section class="sheet" id="bancoForm" hidden aria-label="Banco">
+  <div class="head"><h3 id="bTitulo">Nuevo banco</h3><button class="close" data-cerrar type="button" aria-label="Cerrar">×</button></div>
+  <label for="bNombre">Nombre</label>
+  <input id="bNombre" maxlength="40" autocomplete="off" placeholder="Ej: Galicia, Mercado Pago">
+  <label for="bTna">Tasa anual (TNA), en %</label>
+  <input id="bTna" inputmode="decimal" autocomplete="off" placeholder="Ej: 30 · poné 0 si no paga interés">
+  <label for="bSaldo">Plata que tenés hoy en este banco</label>
+  <input id="bSaldo" inputmode="decimal" autocomplete="off" placeholder="$ 0">
+  <div class="m" id="bNota" style="margin-top:6px"></div>
+  <button class="primary" id="bGuardar" type="button">Guardar</button>
+  <div id="bMsg" class="estado" role="status" aria-live="polite" style="margin-top:10px;text-align:center"></div>
+</section>
+
+<section class="sheet" id="compartir" hidden aria-label="Pasar la app">
+  <div class="head"><h3>Pasar la app</h3><button class="close" data-cerrar type="button" aria-label="Cerrar">×</button></div>
+  <p class="m" style="text-align:center;margin:0 0 4px">Que escanee este código con la cámara del celu, o mandale el link.</p>
+  <img class="qr" src="qr.svg" alt="Código QR con el link de la app">
+  <p class="compartirLink" id="cLink"></p>
+  <div class="botones">
+    <button class="chip" id="cMandar" type="button">Mandar el link</button>
+    <button class="chip" id="cCopiar" type="button">Copiar link</button>
+  </div>
+  <div class="lbl" style="margin-top:18px">Cuando lo abra</div>
+  <ol class="pasos">
+    <li>Pone su mail y escribe el código que le llega. Así se crea su cuenta, separada de la tuya.</li>
+    <li>Para tenerla como app: en Android, menú ⋮ y <b>Instalar app</b> (o <b>Agregar a la pantalla principal</b>). En iPhone, desde Safari, botón Compartir y <b>Agregar a inicio</b>.</li>
+    <li>En <b>Tus bancos</b> arma sus bancos con la tasa y la plata de cada uno.</li>
+  </ol>
 </section>
 
 <section class="sheet" id="precios" hidden aria-label="Precios de la cartera">
@@ -349,7 +394,9 @@
     transferir: function (a) { return ['transferir', { p: a[0] }]; },
     actualizarPrecios: function (a) { return ['actualizar_precios', { p_lista: a[0] }]; },
     guardarGastoFijo: function (a) { return ['guardar_gasto_fijo', { p: a[0] }]; },
-    eliminarGastoFijo: function (a) { return ['eliminar_gasto_fijo', { p_id: a[0] }]; }
+    eliminarGastoFijo: function (a) { return ['eliminar_gasto_fijo', { p_id: a[0] }]; },
+    guardarBanco: function (a) { return ['guardar_banco', { p: a[0] }]; },
+    eliminarBanco: function (a) { return ['eliminar_banco', { p_id: a[0] }]; }
   };
 
   // Los errores de red llevan e.red = true (sin señal): solo esos van a la cola.
@@ -597,6 +644,7 @@
     $('bloqueDev').hidden = tipo !== 'Ingreso';
     if (tipo === 'Ingreso') chipsCat($('catsDev'), E.categorias);
 
+    renderBancos();
     renderEfectivo();
     renderFijos();
     renderResumen();
@@ -658,6 +706,7 @@
     if (p.efectivo != null) $('patEfe').textContent = plata(p.efectivo);
     $('patTotal').textContent = ARS.format(p.total);
     $('patBanco').textContent = ARS.format(p.banco);
+    $('patBancoLbl').textContent = variosBancos() ? 'Bancos' : 'Cuenta';
     $('patDol').textContent = ARS.format(p.dolares);
     $('patUsd').textContent = USD.format(p.usd) + ' a ' + ARS.format(p.cotizacion);
     $('patCart').textContent = ARS.format(p.cartera);
@@ -700,7 +749,8 @@
     return s.charAt(0).toUpperCase() + s.slice(1);
   }
   function abrirPanel(id) { $(id).hidden = false; $('scrim').hidden = false; }
-  function cerrarPaneles() { $('hist').hidden = true; $('precios').hidden = true; $('fijoForm').hidden = true; if ($('sheet').hidden) $('scrim').hidden = true; }
+  function cerrarPaneles() { $('hist').hidden = true; $('precios').hidden = true; $('fijoForm').hidden = true;
+    $('bancoForm').hidden = true; $('compartir').hidden = true; if ($('sheet').hidden) $('scrim').hidden = true; }
   function abrirHist() { abrirPanel('hist'); cargarHist(H ? H.mes : ''); }
   function cargarHist(mes) {
     $('hTotales').textContent = 'Cargando…';
@@ -777,6 +827,101 @@
       m.textContent = e.red ? 'Sin señal: para guardar precios necesitás conexión.' : e.message; m.className = 'estado err';
     });
   }
+
+  /* ---------- Bancos ---------- */
+  var bancoEdit = null, bSaldoOriginal = null;
+  var PCT = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
+  function renderBancos() {
+    var lista = E.bancos || [];
+    $('bloqueBancos').hidden = !E.bancos;
+    var ul = $('bancosLista'); ul.textContent = '';
+    if (!lista.length) ul.appendChild(el('div', 'vacio', 'No tenés bancos cargados.'));
+    lista.forEach(function (b) {
+      var li = el('li', 'row');
+      li.appendChild(el('div', 'ico pos', '🏦'));
+      var t = el('div', 't');
+      t.appendChild(el('span', 'c', b.nombre));
+      var dia = b.tna > 0 ? Math.round(b.saldo * b.tna / 365 * 100) / 100 : 0;
+      t.appendChild(el('span', 'm', b.tna > 0
+        ? 'TNA ' + PCT.format(b.tna * 100) + '%' + (dia > 0 ? ' · ' + ARS.format(dia) + ' por día' : '')
+        : b.nombre === 'Cuenta bancaria' ? 'Tocá Editar para ponerle el nombre de tu banco' : 'No paga interés'));
+      if (b.id) {
+        var acts = el('div', 'acts');
+        var ed = el('button', null, 'Editar'); ed.type = 'button'; ed.onclick = function () { abrirBanco(b); };
+        var d = el('button', null, 'Eliminar'); d.type = 'button'; d.onclick = function () { eliminarBanco(b); };
+        acts.appendChild(ed); acts.appendChild(d); t.appendChild(acts);
+      }
+      li.appendChild(t);
+      li.appendChild(el('div', 'a', plata(b.saldo)));
+      ul.appendChild(li);
+    });
+  }
+  function numTexto(n) { return n ? String(Math.round(n * 100) / 100).replace('.', ',') : ''; }
+  function abrirBanco(b) {
+    bancoEdit = b || null;
+    $('bTitulo').textContent = b ? 'Editar banco' : 'Nuevo banco';
+    $('bNombre').value = b ? b.nombre : '';
+    $('bTna').value = b ? numTexto(b.tna * 100) : '';
+    $('bSaldo').value = b ? numTexto(b.saldo) : '';
+    bSaldoOriginal = b ? Math.round(b.saldo * 100) / 100 : null;
+    $('bNota').textContent = b ? 'Si cambiás la plata, se corrige el saldo sin cargar un movimiento.' : 'El interés se empieza a sumar solo desde el próximo día.';
+    $('bMsg').textContent = '';
+    abrirPanel('bancoForm');
+    if (!b) $('bNombre').focus();
+  }
+  function guardarBanco() {
+    var m = $('bMsg'), btn = $('bGuardar');
+    function error(txt) { m.textContent = txt; m.className = 'estado err'; }
+    var p = { nombre: $('bNombre').value.trim() };
+    var tna = $('bTna').value.trim() ? parseMonto($('bTna').value.replace('%', '')) : 0;
+    var saldo = $('bSaldo').value.trim() ? parseMonto($('bSaldo').value) : 0;
+    if (!p.nombre) return error('Poné el nombre del banco.');
+    if (!(tna >= 0)) return error('La tasa tiene que ser un número, por ejemplo 30.');
+    if (isNaN(saldo)) return error('Revisá la plata que tenés hoy.');
+    p.tna = tna;
+    if (bancoEdit) {
+      p.id = bancoEdit.id;
+      if (Math.round(saldo * 100) / 100 !== bSaldoOriginal) p.saldo = saldo;
+    } else p.saldo = saldo;
+    btn.disabled = true; m.textContent = 'Guardando…'; m.className = 'estado';
+    api('guardarBanco', [p]).then(function (est) {
+      btn.disabled = false; cerrarPaneles(); init(est); toast('Banco guardado');
+    }, function (e) {
+      btn.disabled = false;
+      error(e.red ? 'Sin señal: para guardar un banco necesitás conexión.' : e.message);
+    });
+  }
+  function eliminarBanco(b) {
+    if (!confirm('¿Sacar “' + b.nombre + '” de tus bancos? Los movimientos que ya tiene quedan en el historial.')) return;
+    api('eliminarBanco', [b.id]).then(function (est) { init(est); toast('Banco eliminado'); },
+      function (e) { toast(e.red ? 'Sin señal: para eliminar necesitás conexión.' : e.message); });
+  }
+
+  /* ---------- Pasar la app e instalarla ---------- */
+  var LINK_APP = location.origin + location.pathname.replace(/index\.html$/, '');
+  var pedidoInstalar = null;
+  function esApp() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+  function abrirCompartir() { $('cLink').textContent = LINK_APP; abrirPanel('compartir'); }
+  function copiarLink() {
+    var ok = function () { toast('Link copiado'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(LINK_APP).then(ok, function () { prompt('Copiá el link:', LINK_APP); });
+    else prompt('Copiá el link:', LINK_APP);
+  }
+  function mandarLink() {
+    var texto = 'Te paso la app de gastos: entrás con tu mail y te llega un código.';
+    if (navigator.share) navigator.share({ title: 'Gastos', text: texto, url: LINK_APP }).catch(function () {});
+    else copiarLink();
+  }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); pedidoInstalar = e; $('instalar').hidden = false; });
+  window.addEventListener('appinstalled', function () { pedidoInstalar = null; $('instalar').hidden = true; toast('Listo, ya está en tu pantalla de inicio'); });
+  function instalar() {
+    if (pedidoInstalar) {
+      pedidoInstalar.prompt();
+      pedidoInstalar.userChoice.then(function () { pedidoInstalar = null; $('instalar').hidden = true; });
+    } else abrirCompartir();
+  }
+  // En iPhone no hay aviso de instalación: si se usa desde el navegador, el botón muestra los pasos
+  if (!esApp() && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('instalar').hidden = false;
 
   /* ---------- Gastos fijos ---------- */
   var fijoEdit = null, fCat = '', fCuenta = BANCO;
@@ -960,6 +1105,13 @@
   $('pGuardar').onclick = guardarPrecios;
   $('fijoNuevo').onclick = function () { abrirFijo(null); };
   $('fGuardar').onclick = guardarFijo;
+  $('bancoNuevo').onclick = function () { abrirBanco(null); };
+  $('bGuardar').onclick = guardarBanco;
+  $('bSaldo').addEventListener('keydown', function (e) { if (e.key === 'Enter') guardarBanco(); });
+  $('abrirCompartir').onclick = abrirCompartir;
+  $('cCopiar').onclick = copiarLink;
+  $('cMandar').onclick = mandarLink;
+  $('instalar').onclick = instalar;
   $('monto').addEventListener('input', actualizarCotiz);
   $('usd').addEventListener('input', actualizarCotiz);
   $('guardar').onclick = guardar;
@@ -978,7 +1130,8 @@
   };
   window.addEventListener('online', function () { if (SES) { enviarCola(); cargar(); } });
   // Al volver a la app desde segundo plano, trae los datos nuevos (ej. el interés de las 10:42)
-  function nadaAbierto() { return $('sheet').hidden && $('hist').hidden && $('precios').hidden && $('fijoForm').hidden; }
+  function nadaAbierto() { return $('sheet').hidden && $('hist').hidden && $('precios').hidden && $('fijoForm').hidden
+    && $('bancoForm').hidden && $('compartir').hidden; }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && SES && nadaAbierto()) cargar(); });
   if ('serviceWorker' in navigator) {
     // Cuando se instala una versión nueva de la app, recarga una vez para mostrarla (si no hay un formulario abierto)
