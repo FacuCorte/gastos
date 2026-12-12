@@ -131,6 +131,14 @@
   .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
   .estado { font-size: 12.5px; color: var(--mute); text-align: right; }
   .estado.err { color: var(--red); }
+  .derecha { display: flex; align-items: center; gap: 10px; }
+  .menuWrap { position: relative; }
+  .menuBtn { border: 0; background: var(--chip); color: var(--ink); width: 38px; height: 38px; border-radius: 12px; font-size: 20px; line-height: 1; cursor: pointer; }
+  .menu { position: absolute; right: 0; top: 44px; z-index: 30; min-width: 240px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+  .menu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 15px; padding: 12px; border-radius: 10px; cursor: pointer; }
+  .menu button:hover, .menu button:focus-visible { background: var(--chip); }
+  .menu .quien { font-size: 12.5px; color: var(--mute); padding: 8px 12px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; word-break: break-all; }
+  .menu .quien:empty { display: none; }
   .link { border: 0; background: transparent; padding: 4px 0; font: inherit; font-size: 13px; color: var(--mute); text-decoration: underline; cursor: pointer; }
   #setup[hidden], main[hidden], .fab[hidden], [hidden] { display: none; }
   #setup p { color: var(--mute); font-size: 14px; }
@@ -184,7 +192,17 @@
 </section>
 
 <main hidden>
-  <div class="top"><p class="hi">Hola</p><span class="estado" id="estado" role="status" aria-live="polite"></span></div>
+  <div class="top"><p class="hi">Hola</p><div class="derecha"><span class="estado" id="estado" role="status" aria-live="polite"></span>
+    <div class="menuWrap">
+      <button class="menuBtn" id="menuBtn" type="button" aria-label="Menú" aria-haspopup="true" aria-expanded="false">☰</button>
+      <div class="menu" id="menu" role="menu" hidden>
+        <div class="quien" id="quien"></div>
+        <button id="abrirApariencia" type="button" role="menuitem">🎨 Apariencia</button>
+        <button id="abrirCompartir" type="button" role="menuitem">📲 Pasarle la app a alguien</button>
+        <button id="instalar" type="button" role="menuitem" hidden>⬇ Instalar en este celu</button>
+        <button id="reconectar" type="button" role="menuitem">🚪 Cerrar sesión</button>
+      </div>
+    </div></div></div>
   <h1>Resumen de <span id="mesNombre">…</span></h1>
 
   <section class="hero">
@@ -253,12 +271,6 @@
     </div>
   </section>
 
-  <div class="botones" style="margin-top:28px">
-    <button class="chip" id="abrirApariencia" type="button">🎨 Apariencia</button>
-    <button class="chip" id="abrirCompartir" type="button">📲 Pasarle la app a alguien</button>
-    <button class="chip" id="instalar" type="button" hidden>⬇ Instalar en este celu</button>
-  </div>
-  <p style="text-align:center;margin-top:18px"><span id="quien" class="m"></span><br><button class="link" id="reconectar" type="button">Cerrar sesión</button></p>
 </main>
 
 <button class="fab" id="fab" aria-label="Nuevo movimiento" hidden>+</button>
@@ -1031,7 +1043,13 @@
   }
   function mandarApp() { try { window.AppAndroid.compartirApp(); } catch (e) { toast('No pude mandar la app.'); } }
   // Botón Atrás de Android: primero cierra lo que esté abierto
+  function abrirMenu(si) { $('menu').hidden = !si; $('menuBtn').setAttribute('aria-expanded', si ? 'true' : 'false'); }
+  $('menuBtn').onclick = function (e) { e.stopPropagation(); abrirMenu($('menu').hidden); };
+  $('menu').addEventListener('click', function (e) { if (e.target.closest('button')) abrirMenu(false); });
+  document.addEventListener('click', function (e) { if (!$('menu').hidden && !e.target.closest('.menuWrap')) abrirMenu(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('menu').hidden) abrirMenu(false); });
   window.atrasAndroid = function () {
+    if (!$('menu').hidden) { abrirMenu(false); return true; }
     if (!$('sheet').hidden) { cerrar(); return true; }
     if (!nadaAbierto()) { cerrarPaneles(); return true; }
     return false;
